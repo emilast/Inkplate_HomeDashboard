@@ -30,7 +30,7 @@ BootInfo readBootInfo()
     info.resetReason = esp_reset_reason();
 
     bool valid = record.magic == recordMagic && info.resetReason != ESP_RST_POWERON &&
-                 record.step <= (uint8_t)Step::PlannedRestart;
+                 record.step <= (uint8_t)Step::DisplayPowerRestart;
     if (valid)
     {
         info.hasPreviousStep = true;
@@ -103,6 +103,8 @@ const char *stepName(Step step)
         return "waiting";
     case Step::PlannedRestart:
         return "planned restart";
+    case Step::DisplayPowerRestart:
+        return "restart after display power failures";
     }
     return "unknown";
 }

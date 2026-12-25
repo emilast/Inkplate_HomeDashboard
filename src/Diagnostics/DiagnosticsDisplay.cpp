@@ -44,6 +44,8 @@ static const char *stepText(Step step)
         return "v\xe4ntan";
     case Step::PlannedRestart:
         return "planerad omstart";
+    case Step::DisplayPowerRestart:
+        return "sk\xe4rmens str\xf6m";
     }
     return "?";
 }

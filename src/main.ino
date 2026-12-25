@@ -90,6 +90,13 @@ static constexpr int trainLineWidth = 60;
 static int framesDrawn = 0;
 static unsigned long lastOnlineMs = 0; // millis() of the last loop with Wi-Fi
 static bool weatherFetchMissed = false; // a due weather fetch was skipped or failed
+static int displayFailuresInRow = 0;   // screen updates skipped because the panel power failed
+
+// When the panel power stays down, a restart re-initialises the I/O expander, the
+// I2C bus and the power chip. The minimum uptime keeps a panel that never comes
+// up from restarting the board every minute.
+static constexpr int displayFailuresBeforeRestart = 3;
+static constexpr unsigned long minUptimeBeforeDisplayRestartMs = 30UL * 60UL * 1000UL;
 
 static constexpr uint32_t ntpWaitMs = 10000; // how long setup() waits for the clock
 
@@ -323,10 +330,12 @@ static void fetchAndDrawDepartures(const char *siteId, const char *transportType
     drawDepartures(display, fonts, departures, title, rightXpos, ypos, lineBadgeWidth, useInformalTime, rowHeight);
 }
 
-static void restart(const char *reason)
+// step is what the next boot reports as the reason: PlannedRestart isn't reported
+// as a problem, other steps are
+static void restart(const char *reason, Step step = Step::PlannedRestart)
 {
     Serial.println(reason);
-    setStep(Step::PlannedRestart); // so the next boot doesn't report it as a problem
+    setStep(step);
     delay(1000);
     ESP.restart();
 }
@@ -353,6 +362,11 @@ static void restartIfDue()
     // A restart runs WiFiManager again, which also reopens the setup portal
     if (uptime - lastOnlineMs > MAX_OFFLINE_MS)
         restart("Offline for too long, restarting...");
+
+    // Shown on the screen and the status page after the restart, so the failure
+    // isn't hidden by the restart fixing it
+    if (displayFailuresInRow >= displayFailuresBeforeRestart && uptime > minUptimeBeforeDisplayRestartMs)
+        restart("Display power keeps failing, restarting...", Step::DisplayPowerRestart);
 }
 
 // The board's IP address in the bottom right corner, so the status page is easy
@@ -371,9 +385,11 @@ static void updateDisplay(bool fullRefresh)
     recordDisplayUpdate(status.display, power.ok, power.attempts, power.powerGood, power.int1, power.int2);
     if (!power.ok)
     {
-        Serial.println("Display power didn't come up, skipping this screen update");
+        displayFailuresInRow++;
+        Serial.printf("Display power didn't come up, skipping this screen update (%d in a row)\n", displayFailuresInRow);
         return;
     }
+    displayFailuresInRow = 0;
 
 #if MONOCHROME
     // In monochrome mode, use partial updates to reduce flickering, with a full
