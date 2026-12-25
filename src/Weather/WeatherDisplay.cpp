@@ -2,6 +2,7 @@
 
 #include "WeatherDisplay.h"
 #include "../Utils/DrawUtils.h"
+#include "../Utils/utils.h"
 
 #include "icons/icon_s_clear_sky.h"
 #include "icons/icon_s_partly_cloudy.h"
@@ -384,17 +385,9 @@ static void drawDailyForecast(Inkplate &display, const FontCollection &fonts, co
         display.setCursor(colCenterX - (w / 2), iconY + 48 + 22);
         display.print(tempBuf);
 
-        // 4. Daily Precipitation, as a min-max range. Whole millimetres above 10 mm
-        // keep the text within the column.
+        // 4. Daily Precipitation, as a min-max range
         char precipBuf[32];
-        float pMin = weather.dailyPrecipMin[d];
-        float pMax = weather.dailyPrecip[d];
-        if (pMax < 0.05f)
-            snprintf(precipBuf, sizeof(precipBuf), "0 mm");
-        else if (pMax >= 10.0f)
-            snprintf(precipBuf, sizeof(precipBuf), "%.0f-%.0f mm", pMin, pMax);
-        else
-            snprintf(precipBuf, sizeof(precipBuf), "%.1f-%.1f mm", pMin, pMax);
+        formatPrecipitationRange(weather.dailyPrecipMin[d], weather.dailyPrecip[d], precipBuf, sizeof(precipBuf));
         display.setFont(&fonts.tinyTextFont);
         display.getTextBounds(precipBuf, 0, 0, &x1, &y1, &w, &h);
         display.setCursor(colCenterX - (w / 2), iconY + 48 + 42);

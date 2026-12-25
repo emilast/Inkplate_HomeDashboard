@@ -180,3 +180,25 @@ bool utcTimestampToLocalTime(const char *timestamp, struct tm *localTime)
     localtime_r(&utcSec, localTime);
     return true;
 }
+
+void formatPrecipitationRange(float minMm, float maxMm, char *out, size_t outSize)
+{
+    if (maxMm < 0.05f)
+    {
+        snprintf(out, outSize, "0 mm");
+        return;
+    }
+
+    // Whole millimetres keep large amounts within the forecast column
+    const char *format = maxMm >= 10.0f ? "%.0f" : "%.1f";
+    char minText[16];
+    char maxText[16];
+    snprintf(minText, sizeof(minText), format, minMm);
+    snprintf(maxText, sizeof(maxText), format, maxMm);
+
+    // Compare the rounded text, not the values: 2.17 and 2.23 both show as 2.2
+    if (strcmp(minText, maxText) == 0)
+        snprintf(out, outSize, "%s mm", maxText);
+    else
+        snprintf(out, outSize, "%s-%s mm", minText, maxText);
+}

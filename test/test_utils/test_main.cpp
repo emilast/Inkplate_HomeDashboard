@@ -152,6 +152,29 @@ void test_local_time_invalid_timestamp()
     TEST_ASSERT_FALSE(utcTimestampToLocalTime(nullptr, &local));
 }
 
+static void assertPrecipitation(float minMm, float maxMm, const char *expected)
+{
+    char out[32];
+    formatPrecipitationRange(minMm, maxMm, out, sizeof(out));
+    TEST_ASSERT_EQUAL_STRING(expected, out);
+}
+
+void test_precipitation_range()
+{
+    assertPrecipitation(0.0f, 0.0f, "0 mm");
+    assertPrecipitation(0.0f, 0.04f, "0 mm");
+    assertPrecipitation(1.2f, 3.4f, "1.2-3.4 mm");
+    assertPrecipitation(0.0f, 0.4f, "0.0-0.4 mm");
+    assertPrecipitation(4.0f, 12.0f, "4-12 mm");
+}
+
+void test_precipitation_range_same_after_rounding()
+{
+    assertPrecipitation(2.2f, 2.2f, "2.2 mm");
+    assertPrecipitation(2.17f, 2.23f, "2.2 mm");
+    assertPrecipitation(11.6f, 12.4f, "12 mm");
+}
+
 int main()
 {
     UNITY_BEGIN();
@@ -173,5 +196,7 @@ int main()
     RUN_TEST(test_local_time_winter_and_summer);
     RUN_TEST(test_local_time_dst_changes);
     RUN_TEST(test_local_time_invalid_timestamp);
+    RUN_TEST(test_precipitation_range);
+    RUN_TEST(test_precipitation_range_same_after_rounding);
     return UNITY_END();
 }

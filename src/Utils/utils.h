@@ -19,3 +19,7 @@ time_t utcToEpoch(int year, int month, int day, int hour, int minute, int second
 // Parses an ISO 8601 UTC timestamp ("YYYY-MM-DDTHH:MM...") and converts it to local
 // time using the current TZ setting. Returns false if the timestamp can't be parsed.
 bool utcTimestampToLocalTime(const char *timestamp, struct tm *localTime);
+
+// Formats a day's precipitation as "1.2-3.4 mm", or as a single value when both
+// ends round to the same text. Whole millimetres from 10 mm up.
+void formatPrecipitationRange(float minMm, float maxMm, char *out, size_t outSize);
