@@ -74,6 +74,9 @@ static const FontCollection fonts = {
 static constexpr const char *trainTransportType = "TRAIN";
 static constexpr const char *busTransportType = "BUS";
 
+// The SL API often answers 429 in short bursts, and a retry 1 s later still hit them
+static constexpr uint32_t departuresRetryDelayMs = 3000;
+
 // Layout constants
 static constexpr int leftXpos = 35;   // Left column start position
 static constexpr int rightXpos = 430; // right column start position
@@ -299,11 +302,11 @@ void loop()
 static void fetchAndDrawDepartures(const char *siteId, const char *transportType, const char *title, int ypos, int lineBadgeWidth, bool useInformalTime, SourceStatus &source, DataSource which)
 {
     bool ok = false;
-    char error[128] = "";
+    char error[192] = "";
     for (int attempt = 0; attempt < 2; attempt++)
     {
         if (attempt > 0)
-            delay(1000);
+            delay(departuresRetryDelayMs);
         esp_task_wdt_reset();
         ok = fetchDepartures(departures, siteId, transportType);
         esp_task_wdt_reset();
@@ -315,9 +318,11 @@ static void fetchAndDrawDepartures(const char *siteId, const char *transportType
         }
 
         if (departures.status == DepartureStatus::HttpError)
-            snprintf(error, sizeof(error), "HTTP %d: %s", departures.httpCode, departures.errorMessage);
+            snprintf(error, sizeof(error), "HTTP %d: %s%s%s%s, attempt %d", departures.httpCode, departures.errorMessage,
+                     departures.diagnostics[0] ? " (" : "", departures.diagnostics, departures.diagnostics[0] ? ")" : "",
+                     attempt + 1);
         else
-            snprintf(error, sizeof(error), "could not parse the response");
+            snprintf(error, sizeof(error), "could not parse the response, attempt %d", attempt + 1);
         recordFailedRequest(source, which, error);
     }
     recordFetch(source, ok, error);

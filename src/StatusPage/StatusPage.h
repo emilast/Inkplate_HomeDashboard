@@ -23,13 +23,13 @@ struct SourceStatus
     time_t lastAttempt; // 0 if the clock wasn't set
     time_t lastSuccess;
     bool lastOk;
-    char lastError[128]; // set when lastOk is false, ISO-8859-1 like the display text
+    char lastError[192]; // set when lastOk is false, ISO-8859-1 like the display text
 
     // Every failed request counts, also the ones whose retry then succeeded
     uint32_t failedRequests;
     uint32_t recoveredByRetry; // failed requests whose retry succeeded
     time_t lastFailure;
-    char lastFailureError[128];
+    char lastFailureError[192];
 };
 
 struct DashboardStatus

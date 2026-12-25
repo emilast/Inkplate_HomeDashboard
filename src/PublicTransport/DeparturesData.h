@@ -32,6 +32,7 @@ struct DepartureList
     DepartureStatus status;
     int httpCode;           // set when status is HttpError
     char errorMessage[256]; // the API's error message when status is HttpError
+    char diagnostics[128];  // rate limit headers or TLS error when status is HttpError, for the logs
     int count;
     Departure departures[MAX_DEPARTURES];
 };

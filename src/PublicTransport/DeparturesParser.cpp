@@ -49,6 +49,7 @@ void parseDepartures(JsonDocument &doc, const char *transportType, DepartureList
     departures.status = DepartureStatus::Ok;
     departures.httpCode = 0;
     departures.errorMessage[0] = '\0';
+    departures.diagnostics[0] = '\0';
     departures.count = 0;
 
     for (JsonObject departure : doc["departures"].as<JsonArray>())
