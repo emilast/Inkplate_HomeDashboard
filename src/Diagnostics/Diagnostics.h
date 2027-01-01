@@ -21,6 +21,7 @@ enum class Step : uint8_t
     DisplayUpdate,
     Waiting,
     PlannedRestart,
+    DisplayPowerRestart, // restarted because the panel power kept failing; keep last
 };
 
 struct BootInfo

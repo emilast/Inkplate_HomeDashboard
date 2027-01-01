@@ -34,6 +34,7 @@ Inkplate display(DISPLAY_MODE); // 1-bit or 3-bit (grayscale) mode, see MONOCHRO
 #include "Diagnostics/Diagnostics.h"
 #include "Diagnostics/DiagnosticsDisplay.h"
 #include "StatusPage/StatusPage.h"
+#include "Display/DisplayPower.h"
 
 #if defined(ARDUINO_INKPLATE10) || defined(ARDUINO_INKPLATE10V2)
 static constexpr const char *networkName = "Inkplate10 Home Dashboard";
@@ -89,6 +90,13 @@ static constexpr int trainLineWidth = 60;
 static int framesDrawn = 0;
 static unsigned long lastOnlineMs = 0; // millis() of the last loop with Wi-Fi
 static bool weatherFetchMissed = false; // a due weather fetch was skipped or failed
+static int displayFailuresInRow = 0;   // screen updates skipped because the panel power failed
+
+// When the panel power stays down, a restart re-initialises the I/O expander, the
+// I2C bus and the power chip. The minimum uptime keeps a panel that never comes
+// up from restarting the board every minute.
+static constexpr int displayFailuresBeforeRestart = 3;
+static constexpr unsigned long minUptimeBeforeDisplayRestartMs = 30UL * 60UL * 1000UL;
 
 static constexpr uint32_t ntpWaitMs = 10000; // how long setup() waits for the clock
 
@@ -107,6 +115,7 @@ static DepartureList departures; // Reused for each stop, too large for the loop
 static void fetchAndDrawDepartures(const char *siteId, const char *transportType, const char *title, int ypos, int lineBadgeWidth, bool useInformalTime, SourceStatus &source, DataSource which);
 static void restartIfDue();
 static void drawStartupMessage(Inkplate &display, const FontCollection &fonts, int xpos, int ypos);
+static void updateDisplay(bool fullRefresh);
 static void drawStatusPageAddress(Inkplate &display, const FontCollection &fonts, const char *ip);
 
 void setup()
@@ -127,14 +136,18 @@ void setup()
     esp_task_wdt_init(setupWdtTimeoutSeconds, true);
     esp_task_wdt_add(NULL);
 
-    display.begin();        // Init library (you should call this function ONLY ONCE)
+    if (!display.begin()) // Init library (you should call this function ONLY ONCE)
+    {
+        Serial.println("display.begin() failed");
+        status.display.beginFailed = true;
+    }
     display.clearDisplay(); // Clear any data that may have been in (software) frame buffer.
                             //(NOTE! This does not clean image on screen, it only clears it in the frame buffer inside
                             // ESP32).
 
     drawStartupMessage(display, fonts, 100, 200);
 
-    display.display(); // Clear everything that has previously been on a screen
+    updateDisplay(true); // Clear everything that has previously been on a screen
 
     // Connect to WiFi
     setStep(Step::WifiSetup);
@@ -270,20 +283,7 @@ void loop()
     esp_task_wdt_reset();
 
     setStep(Step::DisplayUpdate);
-#if MONOCHROME
-    // For monochrome mode, always use partial display update to reduce flickering
-    if (framesDrawn == 0)
-    {
-        display.display();
-    }
-    else
-    {
-        display.partialUpdate();
-    }
-#else
-    // For grayscale mode, use normal display update since partial mode is not yet supported in grayscale
-    display.display();
-#endif
+    updateDisplay(framesDrawn == 0);
 
     framesDrawn = (framesDrawn + 1) % FULL_REFRESH_EVERY_N_UPDATES;
 
@@ -330,10 +330,12 @@ static void fetchAndDrawDepartures(const char *siteId, const char *transportType
     drawDepartures(display, fonts, departures, title, rightXpos, ypos, lineBadgeWidth, useInformalTime, rowHeight);
 }
 
-static void restart(const char *reason)
+// step is what the next boot reports as the reason: PlannedRestart isn't reported
+// as a problem, other steps are
+static void restart(const char *reason, Step step = Step::PlannedRestart)
 {
     Serial.println(reason);
-    setStep(Step::PlannedRestart); // so the next boot doesn't report it as a problem
+    setStep(step);
     delay(1000);
     ESP.restart();
 }
@@ -348,17 +350,23 @@ static void restartIfDue()
     // The uptime check keeps the board from restarting again in the same hour
     // once it is back up.
     struct tm timeinfo;
-    if (uptime > MIN_UPTIME_BEFORE_RESTART_MS && getLocalTime(&timeinfo, 0) &&
+    if (DAILY_RESTART_HOUR >= 0 && uptime > MIN_UPTIME_BEFORE_RESTART_MS && getLocalTime(&timeinfo, 0) &&
         timeinfo.tm_hour == DAILY_RESTART_HOUR)
         restart("Performing scheduled daily maintenance restart...");
 
-    // Without a clock (NTP never synced) the daily restart never happens
-    if (uptime > MAX_UPTIME_MS)
+    // Without a clock (NTP never synced) the daily restart never happens, so this
+    // stands in for it. Off together with the daily restart.
+    if (DAILY_RESTART_HOUR >= 0 && uptime > MAX_UPTIME_MS)
         restart("Uptime limit reached, restarting...");
 
     // A restart runs WiFiManager again, which also reopens the setup portal
     if (uptime - lastOnlineMs > MAX_OFFLINE_MS)
         restart("Offline for too long, restarting...");
+
+    // Shown on the screen and the status page after the restart, so the failure
+    // isn't hidden by the restart fixing it
+    if (displayFailuresInRow >= displayFailuresBeforeRestart && uptime > minUptimeBeforeDisplayRestartMs)
+        restart("Display power keeps failing, restarting...", Step::DisplayPowerRestart);
 }
 
 // The board's IP address in the bottom right corner, so the status page is easy
@@ -367,6 +375,34 @@ static void drawStatusPageAddress(Inkplate &display, const FontCollection &fonts
 {
     display.setTextColor(_BLACK, _WHITE);
     drawRightString(display, fonts.smallTextFont, ip, E_INK_WIDTH - 25, E_INK_HEIGHT - 8, false);
+}
+
+// Sends the frame buffer to the panel. Checks first that the panel power comes
+// up, since display() silently does nothing when it doesn't.
+static void updateDisplay(bool fullRefresh)
+{
+    DisplayPowerCheck power = powerUpDisplay(display);
+    recordDisplayUpdate(status.display, power.ok, power.attempts, power.powerGood, power.int1, power.int2);
+    if (!power.ok)
+    {
+        displayFailuresInRow++;
+        Serial.printf("Display power didn't come up, skipping this screen update (%d in a row)\n", displayFailuresInRow);
+        return;
+    }
+    displayFailuresInRow = 0;
+
+#if MONOCHROME
+    // In monochrome mode, use partial updates to reduce flickering, with a full
+    // refresh every FULL_REFRESH_EVERY_N_UPDATES updates
+    if (fullRefresh)
+        display.display();
+    else
+        display.partialUpdate();
+#else
+    // Grayscale mode doesn't support partial updates
+    (void)fullRefresh;
+    display.display();
+#endif
 }
 
 static void drawStartupMessage(Inkplate &display, const FontCollection &fonts, int xpos, int ypos)
